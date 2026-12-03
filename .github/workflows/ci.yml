@@ -8,6 +8,7 @@ on:
 env:
   C3C_VERSION: "0.8.6"
   MESA_DIST_WIN_VERSION: "26.2.0"
+  VULKAN_SDK_VERSION: "1.4.357.0"
 
 jobs:
   linux:
@@ -89,12 +90,25 @@ jobs:
           unzip -q "$RUNNER_TEMP/c3.zip" -d "$RUNNER_TEMP"
           cygpath -w "$RUNNER_TEMP/c3" >> "$GITHUB_PATH"
 
-      - name: Install Vulkan loader (LunarG runtime)
-        shell: pwsh
+      # LunarG retired the unversioned runtime download (404 since 2026-12); the
+      # SDK action installs a pinned runtime and the loader goes on PATH.
+      - uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1.8.1
+        with:
+          vulkan_version: ${{ env.VULKAN_SDK_VERSION }}
+          install_runtime: true
+          cache: true
+
+      - name: Vulkan loader on PATH
         run: |
-          curl.exe -fsSL -o "$env:RUNNER_TEMP\vulkan-runtime.exe" https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime.exe
-          Start-Process -FilePath "$env:RUNNER_TEMP\vulkan-runtime.exe" -ArgumentList '/S' -Wait
-          if (-not (Test-Path "$env:SystemRoot\System32\vulkan-1.dll")) { throw "vulkan-1.dll not installed" }
+          LOADERS=$(find "$VULKAN_SDK/runtime" -iname vulkan-1.dll)
+          LOADER=$(echo "$LOADERS" | grep -i x64 | head -n 1)
+          LOADER=${LOADER:-$(echo "$LOADERS" | head -n 1)}
+          if [ -z "$LOADER" ]; then
+            echo "::error::no vulkan-1.dll under $VULKAN_SDK/runtime"
+            find "$VULKAN_SDK/runtime" | head -n 50
+            exit 1
+          fi
+          cygpath -w "$(dirname "$LOADER")" | tee -a "$GITHUB_PATH"
 
       - name: Install lavapipe (mesa-dist-win)
         run: |
