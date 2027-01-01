@@ -5,8 +5,8 @@
 # Point VULKAN_SDK at <outdir> and run scripts/build-vma.sh (or the windows variant).
 set -eu
 OUT="${1:?usage: fetch-vma-headers.sh <outdir>}"
-: "${VMA_TAG:=v3.3.0}"
-: "${VULKAN_HEADERS_TAG:=v1.3.296}"
+: "${VMA_TAG:=v3.5.0}"
+: "${VULKAN_HEADERS_TAG:=vulkan-sdk-1.4.370.0}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 git clone -q --depth 1 --branch "$VULKAN_HEADERS_TAG" https://github.com/KhronosGroup/Vulkan-Headers.git "$TMP/vh"

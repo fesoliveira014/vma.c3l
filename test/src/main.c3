@@ -24,7 +24,9 @@ faultdef
     MISC_USERDATA_MISMATCH,
     MISC_MEMPROPS,
     MISC_INFO2,
-    MISC_ALIGN;
+    MISC_ALIGN,
+    EXPECTED_DEDICATED,
+    UNEXPECTED_HANDLE;
 
 const ulong BUFFER_SIZE = 65536;
 const uint MAP_CHECK_BYTES = 4;
@@ -44,7 +46,7 @@ fn int main() {
         io::printfn("vma smoke FAILED: %s", err);
         return 1;
     }
-    io::printn("vma smoke OK: virtual + map + image + manual buffer/reqs/image + stats + pool + defrag + misc");
+    io::printn("vma smoke OK: virtual + map + image + manual buffer/reqs/image + stats + pool + defrag + dedicated + misc");
     return 0;
 }
 
@@ -54,7 +56,9 @@ fn void? run() {
     HeadlessVk h = create_headless_vk()!;
     defer destroy_headless_vk(&h);
 
+    vma::VulkanFunctions functions = { .get_physical_device_properties2 = &vk::get_physical_device_properties2 };
     vma::AllocatorCreateInfo info = {
+        .vulkan_functions = &functions,
         .physical_device    = h.physical_device,
         .device             = h.device,
         .instance           = h.instance,
@@ -144,6 +148,10 @@ fn void? image_round_trip(vma::Allocator alloc) {
     vma::AllocationCreateInfo ai = { .usage = vma::MemoryUsage.AUTO };
     vma::ImageAllocation ia = alloc.try_create_image(&ici, &ai)!;
     defer alloc.destroy_image(ia.image, ia.allocation);
+
+    vma::ImageAllocation dedicated = alloc.try_create_dedicated_image(&ici, &ai)!;
+    defer alloc.destroy_image(dedicated.image, dedicated.allocation);
+    if (alloc.allocation_info2(dedicated.allocation).dedicated_memory == 0) return EXPECTED_DEDICATED~;
 }
 
 <* Manual buffer path: create a raw VkBuffer, allocate memory for it via
@@ -462,6 +470,30 @@ fn void? misc_round_trip(vma::Allocator alloc, vk::Device device) {
     defer alloc.destroy_buffer(aba.buffer, aba.allocation);
     if (aba.info.offset % MISC_ALIGN_REQ != 0) return MISC_ALIGN~;
 
+    ai.min_alignment = BUFFER_SIZE * 2;
+    ai.flags.strategy_min_offset = true;
+    vma::BufferAllocation aligned = alloc.try_create_buffer(&bi, &ai)!;
+    defer alloc.destroy_buffer(aligned.buffer, aligned.allocation);
+    if (aligned.info.offset % ai.min_alignment != 0) return MISC_ALIGN~;
+
+    vma::AllocationCreateInfo dedicated_info = { .usage = vma::MemoryUsage.AUTO };
+    vma::BufferAllocation dedicated = alloc.try_create_dedicated_buffer(&bi, &dedicated_info)!;
+    defer alloc.destroy_buffer(dedicated.buffer, dedicated.allocation);
+    if (alloc.allocation_info2(dedicated.allocation).dedicated_memory == 0) return EXPECTED_DEDICATED~;
+
+    $if $feat(WIN32):
+        if (catch err = alloc.try_get_memory_win32_handle(dedicated.allocation)) {
+            if (err != vma::FEATURE_NOT_PRESENT) return err~;
+        } else {
+            return UNEXPECTED_HANDLE~;
+        }
+        if (catch err = alloc.try_get_memory_win32_handle2(dedicated.allocation, vk::ExternalMemoryHandleTypeFlagBits.OPAQUE_WIN32_BIT)) {
+            if (err != vma::FEATURE_NOT_PRESENT) return err~;
+        } else {
+            return UNEXPECTED_HANDLE~;
+        }
+    $endif
+
     vk::BufferCreateInfo pbi = {
         .s_type       = vk::StructureType.BUFFER_CREATE_INFO,
         .size         = PAGE_SIZE,
@@ -473,6 +505,11 @@ fn void? misc_round_trip(vma::Allocator alloc, vk::Device device) {
     vk::MemoryRequirements one;
     vk::get_buffer_memory_requirements(device, probe, &one);
     vk::destroy_buffer(device, probe, null);
+
+    vma::AllocationCreateInfo memory_info = { .usage = vma::MemoryUsage.GPU_ONLY };
+    vma::MemoryAllocation memory = alloc.try_allocate_dedicated_memory(&one, &memory_info)!;
+    defer alloc.free_memory(memory.allocation);
+    if (alloc.allocation_info2(memory.allocation).dedicated_memory == 0) return EXPECTED_DEDICATED~;
 
     vk::MemoryRequirements[PAGE_COUNT]   reqs;
     vma::AllocationCreateInfo[PAGE_COUNT] cis;

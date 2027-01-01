@@ -33,6 +33,70 @@ fn BufferAllocation? Allocator.try_create_buffer(self, vk::BufferCreateInfo* buf
     return ba;
 }
 
+<* memory_allocate_next extends VkMemoryAllocateInfo for this allocation only. *>
+fn BufferAllocation? Allocator.try_create_dedicated_buffer(self, vk::BufferCreateInfo* buffer_info, AllocationCreateInfo* alloc_info, void* memory_allocate_next = null) {
+    BufferAllocation result;
+    check(self.create_dedicated_buffer(
+        buffer_info: buffer_info,
+        alloc_info: alloc_info,
+        memory_allocate_next: memory_allocate_next,
+        out_buffer: &result.buffer,
+        out_allocation: &result.allocation,
+        out_info: &result.info,
+    ))!;
+
+    return result;
+}
+
+<* memory_allocate_next extends VkMemoryAllocateInfo for this allocation only. *>
+fn ImageAllocation? Allocator.try_create_dedicated_image(self, vk::ImageCreateInfo* image_info, AllocationCreateInfo* alloc_info, void* memory_allocate_next = null) {
+    ImageAllocation result;
+    check(self.create_dedicated_image(
+        image_info: image_info,
+        alloc_info: alloc_info,
+        memory_allocate_next: memory_allocate_next,
+        out_image: &result.image,
+        out_allocation: &result.allocation,
+        out_info: &result.info,
+    ))!;
+
+    return result;
+}
+
+<* memory_allocate_next extends VkMemoryAllocateInfo for this allocation only. *>
+fn MemoryAllocation? Allocator.try_allocate_dedicated_memory(self, vk::MemoryRequirements* reqs, AllocationCreateInfo* ci, void* memory_allocate_next = null) {
+    MemoryAllocation result;
+    check(self.allocate_dedicated_memory(
+        reqs: reqs,
+        ci: ci,
+        memory_allocate_next: memory_allocate_next,
+        out_allocation: &result.allocation,
+        out_info: &result.info,
+    ))!;
+
+    return result;
+}
+
+<* The receiving process owns the duplicated NT handle. *>
+fn void*? Allocator.try_get_memory_win32_handle(self, Allocation allocation, void* target_process = null) @feat(WIN32) {
+    void* handle;
+    check(self.get_memory_win32_handle(allocation, target_process, &handle))!;
+    return handle;
+}
+
+<* Close NT handles in the receiving process. KMT handles are borrowed. *>
+fn void*? Allocator.try_get_memory_win32_handle2(self, Allocation allocation, vk::ExternalMemoryHandleTypeFlagBits handle_type, void* target_process = null) @feat(WIN32) {
+    void* handle;
+    check(self.get_memory_win32_handle2(
+        allocation: allocation,
+        handle_type: handle_type,
+        target_process: target_process,
+        out_handle: &handle,
+    ))!;
+
+    return handle;
+}
+
 <* Map an allocation's memory and return it as a bounded slice. The length is the
    allocation size from `get_allocation_info`. Pair with `unmap_memory`. *>
 fn char[]? Allocator.try_map(self, Allocation allocation) {

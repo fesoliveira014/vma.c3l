@@ -8,7 +8,26 @@ sub-allocates buffers and images out of them. This package wraps VMA's
 `extern "C"` surface in idiomatic C3: the C `vmaXxx` names become
 `vma::create_allocator`, `vma::AllocationCreateInfo`, and so on.
 
-Bound against **VMA 3.3.0** and **C3 0.8.6**.
+Bound against **VMA 3.5.0** and **C3 0.8.6**.
+
+## Upgrading to 0.3.0
+
+Rebuild consumers and replace the native library together. `AllocationCreateInfo`
+grows from 48 to 56 bytes on x64, with a new `min_alignment` field. Use zero for
+the default alignment. The legacy buffer-with-alignment entry point still works.
+If you override Vulkan calls, use the new 224-byte `VulkanFunctions` table.
+Its last entry is `get_physical_device_properties2`.
+
+- `try_allocate_dedicated_memory`, `try_create_dedicated_buffer` and
+  `try_create_dedicated_image` each accept an optional `memory_allocate_next`
+  chain for `VkMemoryAllocateInfo`.
+- Set `AllocatorCreateFlags.khr_extended_flags` only when the corresponding
+  device extension is enabled. The build uses Vulkan-Headers `vulkan-sdk-1.4.370.0`.
+- Windows supports `try_get_memory_win32_handle` and `try_get_memory_win32_handle2`.
+  Enable `VK_KHR_external_memory_win32`, set `khr_external_memory_win32`, and
+  supply `VulkanFunctions.get_memory_win32_handle_khr`. Create exportable dedicated
+  memory via `memory_allocate_next`. Close returned NT handles in the receiving
+  process. KMT handles are borrowed.
 
 ## Requirements
 
@@ -47,9 +66,10 @@ optional and maps `VkResult` to a fault).
 
 ## What's not supported
 
-- `vmaGetMemoryWin32Handle` (requires `VMA_EXTERNAL_MEMORY_WIN32`) and
-  `vmaImportVulkanFunctionsFromVolk` (volk loader). These are not compiled into
-  the shipped library, so they are intentionally not bound.
+- `vmaImportVulkanFunctionsFromVolk` requires the volk loader. The shipped
+  library uses static Vulkan functions.
+- Automatic external handle types per memory type are disabled
+  (`VMA_EXTERNAL_MEMORY=0`). Use a dedicated allocation chain instead.
 - **A dynamic Vulkan function loader.** The library is built with
   `VMA_STATIC_VULKAN_FUNCTIONS=1`: VMA calls `vkAllocateMemory` and friends
   directly against the `libvulkan` your program already links. There is no volk /
@@ -143,7 +163,8 @@ The lib is a single translation unit compiled with `VMA_IMPLEMENTATION`
 (`scripts/vma_impl.cpp`). To build it for the host:
 
 ```sh
-export VULKAN_SDK=/path/to/vulkan/sdk   # must contain include/vma/vk_mem_alloc.h
+sh scripts/fetch-vma-headers.sh sdk
+export VULKAN_SDK="$PWD/sdk"
 bash scripts/build-vma.sh               # -> linked-libs/linux-x64/libVulkanMemoryAllocator.a
 ```
 
