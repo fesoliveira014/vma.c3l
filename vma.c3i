@@ -11,6 +11,8 @@ typedef VirtualAllocation     = inline void*;
 
 alias CheckDefragmentationBreakFunc = fn vk::Bool32(void* user_data);
 
+const uint VERSION = (3u << 22) | (5u << 12);
+
 enum MemoryUsage : int {
     UNKNOWN,
     GPU_ONLY,
@@ -41,6 +43,7 @@ bitstruct AllocatorCreateFlags : uint {
     bool khr_maintenance4           : 7;
     bool khr_maintenance5           : 8;
     bool khr_external_memory_win32  : 9;
+    bool khr_extended_flags         : 10;
 }
 
 bitstruct AllocationCreateFlags : uint {
@@ -57,6 +60,7 @@ bitstruct AllocationCreateFlags : uint {
     bool host_access_allow_transfer_instead : 12;
     bool strategy_min_memory                : 16;
     bool strategy_min_time                  : 17;
+    bool strategy_min_offset                : 18;
 }
 
 bitstruct PoolCreateFlags : uint {
@@ -82,6 +86,39 @@ bitstruct VirtualAllocationCreateFlags : uint {
     bool strategy_min_offset : 18;
 }
 
+struct VulkanFunctions {
+    $Typeof(&vk::get_instance_proc_addr) get_instance_proc_addr;
+    $Typeof(&vk::get_device_proc_addr) get_device_proc_addr;
+    $Typeof(&vk::get_physical_device_properties) get_physical_device_properties;
+    $Typeof(&vk::get_physical_device_memory_properties) get_physical_device_memory_properties;
+    $Typeof(&vk::allocate_memory) allocate_memory;
+    $Typeof(&vk::free_memory) free_memory;
+    $Typeof(&vk::map_memory) map_memory;
+    $Typeof(&vk::unmap_memory) unmap_memory;
+    $Typeof(&vk::flush_mapped_memory_ranges) flush_mapped_memory_ranges;
+    $Typeof(&vk::invalidate_mapped_memory_ranges) invalidate_mapped_memory_ranges;
+    $Typeof(&vk::bind_buffer_memory) bind_buffer_memory;
+    $Typeof(&vk::bind_image_memory) bind_image_memory;
+    $Typeof(&vk::get_buffer_memory_requirements) get_buffer_memory_requirements;
+    $Typeof(&vk::get_image_memory_requirements) get_image_memory_requirements;
+    $Typeof(&vk::create_buffer) create_buffer;
+    $Typeof(&vk::destroy_buffer) destroy_buffer;
+    $Typeof(&vk::create_image) create_image;
+    $Typeof(&vk::destroy_image) destroy_image;
+    $Typeof(&vk::cmd_copy_buffer) cmd_copy_buffer;
+    $Typeof(&vk::get_buffer_memory_requirements2) get_buffer_memory_requirements2;
+    $Typeof(&vk::get_image_memory_requirements2) get_image_memory_requirements2;
+    $Typeof(&vk::bind_buffer_memory2) bind_buffer_memory2;
+    $Typeof(&vk::bind_image_memory2) bind_image_memory2;
+    $Typeof(&vk::get_physical_device_memory_properties2) get_physical_device_memory_properties2;
+    $Typeof(&vk::get_device_buffer_memory_requirements) get_device_buffer_memory_requirements;
+    $Typeof(&vk::get_device_image_memory_requirements) get_device_image_memory_requirements;
+    vk::PFN_vkGetMemoryWin32HandleKHR get_memory_win32_handle_khr;
+    $Typeof(&vk::get_physical_device_properties2) get_physical_device_properties2;
+}
+$assert(VulkanFunctions::size == 224);
+$assert($reflect(VulkanFunctions.get_physical_device_properties2).offset == 216);
+
 struct AllocatorCreateInfo {
     AllocatorCreateFlags     flags;
     vk::PhysicalDevice       physical_device;
@@ -90,7 +127,7 @@ struct AllocatorCreateInfo {
     vk::AllocationCallbacks* allocation_callbacks;
     void*                    device_memory_callbacks;
     vk::DeviceSize*          heap_size_limit;
-    void*                    vulkan_functions;
+    VulkanFunctions*         vulkan_functions;
     vk::Instance             instance;
     uint                     vulkan_api_version;
 }
@@ -106,9 +143,10 @@ struct AllocationCreateInfo {
     Pool                    pool;
     void*                   user_data;
     float                   priority;
+    vk::DeviceSize          min_alignment;
 }
-// 48 assumes the lib was built with VMA_EXTERNAL_MEMORY=0 (scripts/build-vma.sh).
-$assert(AllocationCreateInfo::size == 48);
+$assert(AllocationCreateInfo::size == 56);
+$assert($reflect(AllocationCreateInfo.min_alignment).offset == 48);
 
 struct AllocationInfo {
     uint             memory_type;
@@ -235,9 +273,13 @@ $assert(VirtualAllocationInfo::size == 24);
 extern fn void Allocator.destroy(self) @cname("vmaDestroyAllocator");
 
 extern fn vk::Result Allocator.create_buffer(self, vk::BufferCreateInfo* buffer_info, AllocationCreateInfo* alloc_info, vk::Buffer* out_buffer, Allocation* out_allocation, AllocationInfo* out_info) @cname("vmaCreateBuffer");
+extern fn vk::Result Allocator.create_dedicated_buffer(self, vk::BufferCreateInfo* buffer_info, AllocationCreateInfo* alloc_info, void* memory_allocate_next, vk::Buffer* out_buffer, Allocation* out_allocation, AllocationInfo* out_info) @cname("vmaCreateDedicatedBuffer");
 extern fn void Allocator.destroy_buffer(self, vk::Buffer buffer, Allocation allocation) @cname("vmaDestroyBuffer");
 extern fn void Allocator.get_allocation_info(self, Allocation allocation, AllocationInfo* out_info) @cname("vmaGetAllocationInfo");
 extern fn vk::Result Allocator.allocate_memory(self, vk::MemoryRequirements* reqs, AllocationCreateInfo* ci, Allocation* out_alloc, AllocationInfo* out_info) @cname("vmaAllocateMemory");
+extern fn vk::Result Allocator.allocate_dedicated_memory(self, vk::MemoryRequirements* reqs, AllocationCreateInfo* ci, void* memory_allocate_next, Allocation* out_allocation, AllocationInfo* out_info) @cname("vmaAllocateDedicatedMemory");
+extern fn vk::Result Allocator.get_memory_win32_handle(self, Allocation allocation, void* target_process, void** out_handle) @feat(WIN32) @cname("vmaGetMemoryWin32Handle");
+extern fn vk::Result Allocator.get_memory_win32_handle2(self, Allocation allocation, vk::ExternalMemoryHandleTypeFlagBits handle_type, void* target_process, void** out_handle) @feat(WIN32) @cname("vmaGetMemoryWin32Handle2");
 extern fn vk::Result Allocator.allocate_memory_for_buffer(self, vk::Buffer buffer, AllocationCreateInfo* ci, Allocation* out_alloc, AllocationInfo* out_info) @cname("vmaAllocateMemoryForBuffer");
 extern fn void Allocator.free_memory(self, Allocation allocation) @cname("vmaFreeMemory");
 extern fn vk::Result Allocator.map_memory(self, Allocation allocation, void** pp_data) @cname("vmaMapMemory");
@@ -255,6 +297,7 @@ extern fn vk::Result Allocator.find_memory_type_index_for_buffer_info(self, vk::
 extern fn vk::Result Allocator.find_memory_type_index_for_image_info(self, vk::ImageCreateInfo* ii, AllocationCreateInfo* ci, uint* out_index) @cname("vmaFindMemoryTypeIndexForImageInfo");
 
 extern fn vk::Result Allocator.create_image(self, vk::ImageCreateInfo* image_info, AllocationCreateInfo* alloc_info, vk::Image* out_image, Allocation* out_allocation, AllocationInfo* out_info) @cname("vmaCreateImage");
+extern fn vk::Result Allocator.create_dedicated_image(self, vk::ImageCreateInfo* image_info, AllocationCreateInfo* alloc_info, void* memory_allocate_next, vk::Image* out_image, Allocation* out_allocation, AllocationInfo* out_info) @cname("vmaCreateDedicatedImage");
 extern fn void Allocator.destroy_image(self, vk::Image image, Allocation allocation) @cname("vmaDestroyImage");
 extern fn vk::Result Allocator.bind_image_memory(self, Allocation allocation, vk::Image image) @cname("vmaBindImageMemory");
 extern fn vk::Result Allocator.bind_image_memory2(self, Allocation allocation, vk::DeviceSize offset, vk::Image image, void* next) @cname("vmaBindImageMemory2");

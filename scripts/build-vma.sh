@@ -26,6 +26,8 @@ expect_size() {
     fi
 }
 expect_size AllocatorCreateInfo 80
+expect_size AllocationCreateInfo 56
+expect_size VulkanFunctions 224
 expect_size Statistics 24
 expect_size DetailedStatistics 64
 expect_size TotalStatistics 3136
